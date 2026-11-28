@@ -42,7 +42,7 @@ jobs:
           xcodebuild -project MausAI.xcodeproj -scheme MausAI \
             -destination 'generic/platform=iOS Simulator' \
             -configuration Release -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build | tail -40
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
 
       - name: Build device archive (unsigned .ipa)
         working-directory: apps/ios
