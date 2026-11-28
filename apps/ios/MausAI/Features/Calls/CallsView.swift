@@ -16,11 +16,7 @@ struct CallsView: View {
     var body: some View {
         Group {
             if loading && app.calls.isEmpty {
-                VStack {
-                    Spacer()
-                    ProgressView().tint(Theme.accent)
-                    Spacer()
-                }
+                MausLoadingSkeleton(rows: 6)
             } else if let errorText, app.calls.isEmpty {
                 ErrorState(title: "Could not load calls", message: errorText) {
                     Task { await reload() }
