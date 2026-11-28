@@ -470,7 +470,7 @@ enum MessageRole: String, Codable, Sendable {
 }
 
 struct Message: Codable, Sendable, Identifiable, Equatable {
-    let id: String
+    var id: String
     var threadId: String?
     var role: MessageRole
     var kind: String?
