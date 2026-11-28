@@ -264,7 +264,7 @@ struct AgentModel: Codable, Sendable, Equatable {
 
 /// Lenient representation of an OMB task (`Agent.tasks`). The wire shape is not
 /// pinned by the contract, so fields are optional.
-struct AgentTaskItem: Decodable, Sendable, Identifiable {
+struct AgentTaskItem: Decodable, Sendable, Identifiable, Equatable {
     let id: String
     let title: String?
     let label: String?
@@ -275,7 +275,7 @@ struct AgentTaskItem: Decodable, Sendable, Identifiable {
     var displayTitle: String { title ?? label ?? id }
 }
 
-struct Agent: Codable, Sendable, Identifiable, Equatable {
+struct Agent: Decodable, Sendable, Identifiable, Equatable {
     let id: String
     var name: String?
     var title: String?
@@ -479,7 +479,7 @@ struct AttachmentUploadResponse: Decodable, Sendable {
 
 // MARK: - Calls
 
-struct TranscriptLine: Codable, Sendable, Identifiable, Equatable {
+struct TranscriptLine: Codable, Sendable, Identifiable, Equatable, Hashable {
     var role: String?
     var text: String?
     var at: Double?
@@ -498,6 +498,7 @@ struct TranscriptLine: Codable, Sendable, Identifiable, Equatable {
 }
 
 struct Call: Codable, Sendable, Identifiable, Equatable, Hashable {
+    private enum CodingKeys: String, CodingKey { case id, agentId, agentName, agentAvatarUrl, direction, mode, status, startedAt, answeredAt, endedAt, durationSec, endReason, transcript }
     enum Direction: String, Codable, Sendable, CaseIterable {
         case outgoing, incoming
     }
@@ -584,6 +585,7 @@ struct CreateCallRequest: Encodable, Sendable {
 /// bridge, `{ call, room }` for livekit. Decoded tolerantly (falls back to a
 /// bare Call payload).
 struct CreateCallResponse: Decodable, Sendable {
+    private enum CodingKeys: String, CodingKey { case call, session, room }
     let call: Call
     let session: JSONValue?
     let room: LiveKitRoom?
@@ -604,6 +606,7 @@ struct CreateCallResponse: Decodable, Sendable {
 
 /// `POST /api/calls/:id/answer` returns Call (+ native `session`).
 struct AnswerCallResponse: Decodable, Sendable {
+    private enum CodingKeys: String, CodingKey { case call, session }
     let call: Call
     let session: JSONValue?
 
@@ -660,6 +663,7 @@ struct TtsConfig: Decodable, Sendable {
 }
 
 struct VoiceConfig: Decodable, Sendable {
+    private enum CodingKeys: String, CodingKey { case mode, stt, tts, livekit }
     enum CallMode: String, Codable, Sendable, CaseIterable {
         case native, bridge, livekit
     }
