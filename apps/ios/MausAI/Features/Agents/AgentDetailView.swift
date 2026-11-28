@@ -37,6 +37,7 @@ struct AgentDetailView: View {
     @State private var showCallSettings = false
     @State private var showModelPicker = false
     @State private var confirmingDelete = false
+    @State private var showingCallChoice = false
     @State private var deleting = false
     @State private var voiceDraft = ""
     @State private var liveVoiceDraft = ""
@@ -101,6 +102,21 @@ struct AgentDetailView: View {
             }
         }
         .confirmationDialog(
+            "Call \(agent.displayName)",
+            isPresented: $showingCallChoice,
+            titleVisibility: .visible
+        ) {
+            Button("You call the agent") {
+                Task { await startCall() }
+            }
+            Button("Agent calls you") {
+                Task { await requestAgentCall() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Start a live voice call, or ask the agent to call you back.")
+        }
+        .confirmationDialog(
             "Delete \(agent.displayName)?",
             isPresented: $confirmingDelete,
             titleVisibility: .visible
@@ -155,7 +171,7 @@ struct AgentDetailView: View {
                 openChat()
             }
             actionButton(title: "Call", icon: "phone.fill", tint: Theme.accent) {
-                Task { await startCall() }
+                showingCallChoice = true
             }
             if isBusy {
                 actionButton(title: "Interrupt", icon: "stop.fill", tint: Theme.danger) {
@@ -722,6 +738,19 @@ struct AgentDetailView: View {
             try await callCenter.startOutgoing(agent: agent, mode: app.voiceConfig?.mode)
         } catch {
             app.pushBanner(BannerData(title: "Call failed", message: error.localizedDescription, tone: .danger, threadId: nil))
+        }
+    }
+
+    /// Asks the agent to call the user back. The incoming ring arrives over
+    /// the WebSocket and surfaces through CallKit + the in-app incoming-call
+    /// UI — no Apple push key required while the app is connected.
+    private func requestAgentCall() async {
+        do {
+            _ = try await app.api?.requestAgentCall(agentId: agentId, reason: "Requested from agent screen")
+            Haptics.tap()
+            app.pushBanner(BannerData(title: "Call requested", message: "\(agent.displayName) will call you shortly.", tone: .info, threadId: nil))
+        } catch {
+            app.pushBanner(BannerData(title: "Could not request call", message: error.localizedDescription, tone: .danger, threadId: nil))
         }
     }
 

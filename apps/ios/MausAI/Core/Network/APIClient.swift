@@ -526,6 +526,13 @@ actor APIClient {
         try await post("/api/calls", body: request)
     }
 
+    /// Asks an agent to call the user back (bot-initiated incoming call).
+    /// The ring arrives over the WebSocket; CallKit surfaces the native UI.
+    func requestAgentCall(agentId: String, reason: String? = nil) async throws -> CreateCallResponse {
+        struct Body: Encodable, Sendable { var agentId: String; var reason: String? }
+        return try await post("/api/calls/request", body: Body(agentId: agentId, reason: reason))
+    }
+
     func answerCall(id: String) async throws -> AnswerCallResponse {
         try await post("/api/calls/\(id)/answer", body: OptionalEmptyBody())
     }

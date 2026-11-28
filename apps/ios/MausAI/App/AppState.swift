@@ -344,8 +344,34 @@ final class AppStateStore: ObservableObject {
             callCenter.handleTranscript(callId: callId, role: role, text: text)
         case .callAudio(_, let callId, let data):
             callCenter.routeAudio(callId: callId, data: data)
+        case .notification(_, let item):
+            // Live notification fan-out from the server (works without any
+            // APNs credentials — the WS connection carries the frame).
+            mergeNotifications([item])
+            handleNotificationFrame(item)
         case .pong:
             break
+        }
+    }
+
+    /// Surfaces a live notification the same way chat notify frames are
+    /// surfaced: in-app banner while the app is active, local notification
+    /// while backgrounded (UNUserNotificationCenter needs no Apple API key).
+    /// Call notifications only merge — the `call` frame drives CallKit + the
+    /// incoming-call UI, so an extra banner would duplicate it.
+    private func handleNotificationFrame(_ item: NotificationItem) {
+        guard item.kind?.lowercased() != "call" else { return }
+        let title = item.title ?? "Notification"
+        let body = item.body ?? ""
+        let threadId = item.threadId
+        if UIApplication.shared.applicationState == .active {
+            pushBanner(BannerData(title: title, message: body, tone: .info, threadId: threadId))
+        } else {
+            PushManager.shared.scheduleLocalNotification(
+                title: title,
+                body: body,
+                userInfo: ["threadId": threadId ?? "", "kind": item.kind ?? "", "notificationId": item.id]
+            )
         }
     }
 

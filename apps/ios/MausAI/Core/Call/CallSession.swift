@@ -191,8 +191,10 @@ final class CallSession: ObservableObject, Identifiable {
 
     let mode: Call.Mode
     private(set) var agentName: String
-    let sessionPayload: JSONValue?
-    let liveKitRoom: LiveKitRoom?
+    /// Native live-session credentials. Outgoing calls receive them from the
+    /// answer response after the call is created, via `applyAnswer`.
+    private(set) var sessionPayload: JSONValue?
+    private(set) var liveKitRoom: LiveKitRoom?
 
     weak var center: CallCenter?
     private(set) var audioEngine: AudioEngine?
@@ -241,6 +243,26 @@ final class CallSession: ObservableObject, Identifiable {
         }
     }
 
+    /// Outgoing flow: the server answers the call right after it is created.
+    /// Applies the fresh call state (active + minted native session payload)
+    /// and connects the native audio path when the payload carries a URL.
+    func applyAnswer(_ response: AnswerCallResponse) {
+        guard state != .ended else { return }
+        call = response.call
+        if let payload = response.session { sessionPayload = payload }
+        if mode == .native, nativeConnector == nil {
+            startNativePath()
+        }
+        switch response.call.status {
+        case .active:
+            markActive()
+        case .ringing:
+            statusLine = call.direction == .incoming ? "Incoming call" : "Calling…"
+        case .ended, .missed, .declined, .failed:
+            markEnded(call: response.call)
+        }
+    }
+
     func markConnecting() {
         guard state == .ringing else { return }
         state = .connecting
@@ -276,6 +298,7 @@ final class CallSession: ObservableObject, Identifiable {
         if reportToCallKit {
             center?.callKit.reportEnded(callId: id, reason: .remoteEnded)
         }
+        center?.webSocket?.detachCall(callId: id)
         teardownAudio()
         center?.sessionDidEnd(self)
     }
@@ -316,8 +339,14 @@ final class CallSession: ObservableObject, Identifiable {
 
     /// Called from CXProviderDelegate.audioDidActivate.
     func audioActivated() {
-        guard mode == .bridge else { return }
-        startBridgeEngine()
+        switch mode {
+        case .bridge:
+            startBridgeEngine()
+        case .native:
+            startNativeEngine()
+        case .livekit:
+            break
+        }
     }
 
     func audioDeactivated() {
@@ -355,34 +384,53 @@ final class CallSession: ObservableObject, Identifiable {
     }
 
     private func startNativePath() {
-        statusLine = "Live call"
-        let url = LiveSessionInfo.webSocketURL(in: sessionPayload)
-        if let url {
-            let engine = AudioEngine()
-            audioEngine = engine
-            let connector = NativeConnector(url: url, mic: engine)
-            nativeConnector = connector
-            connector.onRemoteAudio = { [weak self] pcm in
-                Task { @MainActor in
-                    self?.ingestRemoteAudio(pcm)
-                }
-            }
-            connector.onState = { [weak self] stateText in
-                Task { @MainActor in
-                    if stateText == "connecting" { return }
-                    if stateText == "closed" {
-                        self?.failureMessage = "Live session closed"
-                    }
-                }
-            }
-            if kitManaged {
-                // Audio session activation comes via CallKit; connector starts
-                // when mic chunks begin flowing after audioActivated().
-            }
-            connector.connect()
+        guard nativeConnector == nil else { return }
+        guard let url = LiveSessionInfo.webSocketURL(in: sessionPayload) else {
+            // No session credentials yet — outgoing calls receive them with the
+            // answer response; `applyAnswer` retries this path.
+            return
         }
-        // Without a recognizable session URL the UI stays in a degraded but
-        // truthful state, driven by `omb live.call` WS frames.
+        statusLine = "Live call"
+        let engine = audioEngine ?? AudioEngine()
+        audioEngine = engine
+        engine.onMicLevel = { [weak self] level in
+            Task { @MainActor in
+                self?.pushBar(Double(level))
+            }
+        }
+        let connector = NativeConnector(url: url, mic: engine)
+        nativeConnector = connector
+        connector.onRemoteAudio = { [weak self] pcm in
+            Task { @MainActor in
+                self?.ingestRemoteAudio(pcm)
+            }
+        }
+        connector.onState = { [weak self] stateText in
+            Task { @MainActor in
+                if stateText == "connecting" { return }
+                if stateText == "closed" {
+                    self?.failureMessage = "Live session closed"
+                }
+            }
+        }
+        connector.connect() // owns mic.onMicChunk from here on
+        if !kitManaged {
+            startNativeEngine()
+        }
+    }
+
+    /// Starts the shared audio engine for native mode. The connector keeps
+    /// ownership of `onMicChunk` (mic audio goes to the live session, not the
+    /// WS bridge), so only the engine lifecycle is handled here.
+    private func startNativeEngine() {
+        let engine = audioEngine ?? AudioEngine()
+        audioEngine = engine
+        do {
+            try engine.start()
+        } catch {
+            failureMessage = error.localizedDescription
+            statusLine = "Audio unavailable"
+        }
     }
 
     private func startTimer() {

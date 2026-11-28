@@ -8,6 +8,7 @@ enum MausSocketFrame: Sendable {
     case call(seq: Int64, call: Call)
     case callTranscript(seq: Int64, callId: String, role: String, text: String)
     case callAudio(seq: Int64, callId: String, audio: Data)
+    case notification(seq: Int64, item: NotificationItem)
     case presence(seq: Int64, server: ServerStatus)
     case pong(seq: Int64)
 }
@@ -148,6 +149,27 @@ final class WebSocketClient: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Id of the active bridge-mode call (set by CallCenter). The server only
+    /// routes `call.audio` after a `call.attach` on an active bridge call, and
+    /// drops the attach on socket close — so it is re-sent after every
+    /// (re)connect in `ingest` when a hello arrives.
+    private var activeBridgeCallId: String?
+
+    func attachCall(callId: String) {
+        lock.lock()
+        activeBridgeCallId = callId
+        lock.unlock()
+        Task {
+            await send(json: ["type": "call.attach", "callId": callId])
+        }
+    }
+
+    func detachCall(callId: String) {
+        lock.lock()
+        if activeBridgeCallId == callId { activeBridgeCallId = nil }
+        lock.unlock()
+    }
+
     // MARK: - Internals
 
     private func open() {
@@ -258,6 +280,16 @@ final class WebSocketClient: NSObject, @unchecked Sendable {
         if case .hello = frame {
             attempts = 0
             setState(.connected)
+            // A reconnect drops the server-side bridge attach for an ongoing
+            // call — re-attach so `call.audio` keeps flowing.
+            lock.lock()
+            let bridgeCallId = activeBridgeCallId
+            lock.unlock()
+            if let bridgeCallId {
+                Task { [weak self] in
+                    await self?.send(json: ["type": "call.attach", "callId": bridgeCallId])
+                }
+            }
         }
         DispatchQueue.main.async { [weak self] in
             self?.onFrame?(frame)
@@ -275,9 +307,10 @@ final class WebSocketClient: NSObject, @unchecked Sendable {
         let audio: String?
         let server: ServerStatus?
         let online: JSONValue?
+        let notification: NotificationItem?
 
         private enum CodingKeys: String, CodingKey {
-            case type, kind, seq, frame, call, callId, role, text, audio, server, online
+            case type, kind, seq, frame, call, callId, role, text, audio, server, online, notification
         }
 
         init(from decoder: Decoder) throws {
@@ -296,6 +329,7 @@ final class WebSocketClient: NSObject, @unchecked Sendable {
             audio = try? container.decodeIfPresent(String.self, forKey: .audio) ?? nil
             server = try? container.decodeIfPresent(ServerStatus.self, forKey: .server) ?? nil
             online = try? container.decodeIfPresent(JSONValue.self, forKey: .online) ?? nil
+            notification = try? container.decodeIfPresent(NotificationItem.self, forKey: .notification) ?? nil
         }
     }
 
@@ -317,6 +351,9 @@ final class WebSocketClient: NSObject, @unchecked Sendable {
             guard let callId = envelope.callId, let audio = envelope.audio,
                   let data = Data(base64Encoded: audio) else { return nil }
             return .callAudio(seq: seq, callId: callId, audio: data)
+        case "notification":
+            guard let item = envelope.notification else { return nil }
+            return .notification(seq: seq, item: item)
         case "presence":
             guard let server = envelope.server else { return nil }
             return .presence(seq: seq, server: server)

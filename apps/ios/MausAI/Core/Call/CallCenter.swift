@@ -142,6 +142,28 @@ final class CallCenter: ObservableObject {
             session.requestAudioStart(kitManaged: true)
         }
         appState?.upsertCall(call)
+
+        // The callee is a bot, so nobody will pick up on the far end: the client
+        // must answer immediately after creating the call. The answer request is
+        // what marks the call active server-side and mints the native live
+        // session (or LiveKit room); without it the call would ring until the
+        // server sweeps it as missed.
+        do {
+            let answered = try await api?.answerCall(id: call.id)
+            if let answered {
+                session.applyAnswer(answered)
+                appState?.upsertCall(answered.call)
+                if answered.call.status == .active, answered.call.mode == .bridge {
+                    webSocket?.attachCall(callId: call.id)
+                }
+            }
+        } catch {
+            // Surface the real failure instead of ringing forever.
+            session.markEnded(reason: "Bot unavailable — \(error.localizedDescription)", reportToCallKit: true)
+            appState?.pushBanner(
+                BannerData(title: "Call failed", message: error.localizedDescription, tone: .danger, threadId: nil)
+            )
+        }
     }
 
     /// CXStartCallAction fulfilled — nothing else to do; the audio session is
@@ -189,6 +211,11 @@ final class CallCenter: ObservableObject {
             // CXAnswerCallAction path; for in-app accept we still need the
             // engine, so start it (CallKit didActivate will no-op).
             session.requestAudioStart(kitManaged: true)
+            // The server routes call.audio only after call.attach on an active
+            // bridge call — attach now that the call is answered.
+            if updated.mode == .bridge {
+                webSocket?.attachCall(callId: updated.id)
+            }
         } catch {
             callKit.reportEnded(callId: call.id, reason: .failed)
             overlay = nil
