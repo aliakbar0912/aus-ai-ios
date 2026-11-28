@@ -22,12 +22,7 @@ struct HomeView: View {
                     )
                     .cardStyle()
                 } else if app.overview == nil {
-                    HStack {
-                        Spacer()
-                        ProgressView().tint(Theme.accent)
-                        Spacer()
-                    }
-                    .padding(.vertical, 60)
+                    MausLoadingSkeleton(rows: 3, showsDashboardCards: true)
                 } else {
                     if let status = app.serverStatus {
                         ServerStatusCard(status: status, connection: app.connection)
