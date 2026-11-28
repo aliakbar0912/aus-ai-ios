@@ -191,7 +191,7 @@ final class AppStateStore: ObservableObject {
 
     func signOut() async {
         if let refresh = KeychainStore.string(for: .refreshToken) {
-            await api?.logout(refreshToken: refresh)
+            try? await api?.logout(refreshToken: refresh)
         }
         ws.disconnect()
         callCenter.teardownAll()
@@ -225,7 +225,9 @@ final class AppStateStore: ObservableObject {
     }
 
     func connectSocket() {
-        guard let url = api?.webSocketURL else { return }
+        guard let api else { return }
+        let url = await api.webSocketURL
+        guard let url else { return }
         ws.connect(to: url, initialSeq: settings.lastSeq)
     }
 
@@ -570,7 +572,7 @@ final class AppStateStore: ObservableObject {
         guard let threadId = entry.threadId, let messageId = entry.messageId else { return }
         do {
             try await api?.answerCard(threadId: threadId, messageId: messageId, option: option)
-            markActivityAnswered(id: entry.id, outcome: option)
+            markActivityAnswered(id: entry.id.uuidString, outcome: option)
             Haptics.success()
         } catch {
             pushBanner(BannerData(title: "Answer failed", message: error.localizedDescription, tone: .danger, threadId: nil))
@@ -578,7 +580,7 @@ final class AppStateStore: ObservableObject {
     }
 
     func markActivityAnswered(id: String, outcome: String) {
-        if let index = activity.firstIndex(where: { $0.id == id }) {
+        if let index = activity.firstIndex(where: { $0.id.uuidString == id }) {
             activity[index].answered = true
             activity[index].outcome = outcome
         }
