@@ -6,8 +6,7 @@ struct MausLoadingSkeleton: View {
     var showsDashboardCards: Bool = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
                 if showsDashboardCards {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .fill(Theme.surface)
@@ -42,9 +41,9 @@ struct MausLoadingSkeleton: View {
                     .padding(14)
                     .background(Theme.surface.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-            }
-            .padding(16)
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
         .accessibilityLabel("Loading")
     }
