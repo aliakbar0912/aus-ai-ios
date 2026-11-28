@@ -121,6 +121,7 @@ final class ConversationViewModel: ObservableObject {
     func send(text: String, attachments: [Attachment]? = nil) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || attachments?.isEmpty == false else { return }
+        let sendAt = Date().timeIntervalSince1970 * 1000
         let sendId = UUID().uuidString
         let optimistic = Message(
             id: sendId,
@@ -129,7 +130,7 @@ final class ConversationViewModel: ObservableObject {
             kind: "message",
             text: trimmed.isEmpty ? nil : text,
             attachments: attachments,
-            at: Date().timeIntervalSince1970 * 1000,
+            at: sendAt,
             streaming: false
         )
         entries.append(ChatEntry(id: sendId, message: optimistic, delivery: .pending))
@@ -143,8 +144,77 @@ final class ConversationViewModel: ObservableObject {
         do {
             _ = try await api.sendMessage(threadId: threadId, body: SendMessageRequest(text: trimmed, sendId: sendId))
             markDelivery(id: sendId, delivery: .sent)
+
+            // Do not rely exclusively on WebSocket delivery. Some deployments
+            // accept the POST successfully but miss/delay the live OMB frame.
+            // Reconcile the latest server history until the assistant reply
+            // appears, so the chat updates without leaving and reopening it.
+            for _ in 0..<30 {
+                if Task.isCancelled { break }
+                let receivedReply = await syncLatestMessages(sendId: sendId, text: trimmed, sentAt: sendAt)
+                if receivedReply { break }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            if entries.contains(where: { $0.id == "pending-\\(sendId)" && ($0.message.text ?? "").isEmpty }) {
+                entries.removeAll { $0.id == "pending-\\(sendId)" }
+                awaitingReply = false
+            }
         } catch {
             markSendFailed(id: sendId)
+        }
+    }
+
+    /// Fetches the newest page and merges it into the live thread without
+    /// replacing optimistic bubbles or duplicating messages already streamed.
+    private func syncLatestMessages(sendId: String, text: String, sentAt: Double) async -> Bool {
+        guard let api else { return false }
+        do {
+            let page = try await api.messages(threadId: threadId, before: nil, limit: 50)
+            let serverMessages = page.messages.map(normalize)
+            var receivedReply = false
+
+            for message in serverMessages {
+                if message.role == .user {
+                    if let index = entries.firstIndex(where: {
+                        $0.message.role == .user &&
+                        $0.message.text == message.text &&
+                        ($0.id == sendId || abs(($0.message.at ?? sentAt) - sentAt) < 120_000)
+                    }) {
+                        entries[index].id = message.id
+                        entries[index].message = message
+                        entries[index].delivery = .sent
+                    } else if !entries.contains(where: { $0.id == message.id }) {
+                        entries.append(ChatEntry(id: message.id, message: message, delivery: .sent))
+                    }
+                } else {
+                    if (message.at ?? 0) >= sentAt - 5_000 {
+                        receivedReply = true
+                    }
+                    if let index = entries.firstIndex(where: { $0.id == message.id }) {
+                        entries[index].message = message
+                        entries[index].delivery = .sent
+                    } else {
+                        if let placeholder = entries.lastIndex(where: {
+                            $0.message.role != .user && $0.id.hasPrefix("pending-") &&
+                            ($0.message.text ?? "").isEmpty
+                        }) {
+                            entries.remove(at: placeholder)
+                        }
+                        entries.append(ChatEntry(id: message.id, message: message, delivery: .sent))
+                    }
+                }
+                historyIds.insert(message.id)
+            }
+
+            if receivedReply {
+                entries.removeAll {
+                    $0.id == "pending-\\(sendId)" && ($0.message.text ?? "").isEmpty
+                }
+                awaitingReply = false
+            }
+            return receivedReply
+        } catch {
+            return false
         }
     }
 
