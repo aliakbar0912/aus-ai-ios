@@ -23,11 +23,8 @@ final class CallKitManager: NSObject, CXProviderDelegate {
 
     override init() {
         let configuration = CXProviderConfiguration(localizedName: "MAUS AI")
-        configuration.ringbackSound = "Ringback.caf" // add a .caf to the bundle to customize
         configuration.maximumCallsPerCallGroup = 1
         configuration.maximumCallGroups = 2
-        configuration.supportsHolding = true
-        configuration.video = false
         configuration.includesCallsInRecents = true
         configuration.supportedHandleTypes = [.generic, .phoneNumber]
         provider = CXProvider(configuration: configuration)
@@ -60,9 +57,7 @@ final class CallKitManager: NSObject, CXProviderDelegate {
         let uuid = uuid(forCallId: call.id)
         let update = CXCallUpdate()
         update.remoteHandle = CXHandle(type: .generic, value: call.agentName ?? "MAUS Agent")
-        update.displayName = call.agentName ?? "MAUS Agent"
         update.hasVideo = false
-        update.supportsHolding = true
         provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
             if let error {
                 // iOS may reject duplicates; keep the mapping consistent.
@@ -89,7 +84,7 @@ final class CallKitManager: NSObject, CXProviderDelegate {
 
     func requestEnd(callId: String) {
         let uuid = uuid(forCallId: callId)
-        let action = CXEndCallAction(callUUID: uuid)
+        let action = CXEndCallAction(call: uuid)
         let transaction = CXTransaction(action: action)
         callController.request(transaction) { _ in }
     }
@@ -149,7 +144,7 @@ final class CallKitManager: NSObject, CXProviderDelegate {
     func provider(_ provider: CXProvider, perform action: CXSetHeldCallAction) {
         action.fulfill()
         // Holding maps to muting: bridge audio has no server-side hold concept.
-        let onHold = action.isHeld
+        let onHold = action.isOnHold
         Task { @MainActor in
             self.center?.setMutedFromCallKit(onHold)
         }
