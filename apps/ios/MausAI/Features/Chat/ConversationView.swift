@@ -192,7 +192,8 @@ final class ConversationViewModel: ObservableObject {
                     let messageTime = message.at ?? 0
                     // API versions differ: some return Unix seconds, others ms.
                     let messageTimeMs = messageTime < 10_000_000_000 ? messageTime * 1_000 : messageTime
-                    if messageTimeMs >= sentAt - 5_000 {
+                    let isNewMessage = !historyIds.contains(message.id)
+                    if isNewMessage || messageTimeMs >= sentAt - 5_000 {
                         receivedReply = true
                     }
                     if let index = entries.firstIndex(where: { $0.id == message.id }) {
