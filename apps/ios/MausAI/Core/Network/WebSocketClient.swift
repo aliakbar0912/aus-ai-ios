@@ -17,7 +17,7 @@ enum MausSocketFrame: Sendable {
 /// deliberately lenient: every field is optional and unknown payloads are
 /// preserved in `payload` for generic rendering.
 struct OmbFrame: Decodable, Sendable {
-    private enum CodingKeys: String, CodingKey { case type, botId, agentId, threadId, itemId, id, text, segment, delta, patch, at, message, card, call, state, title, body, kind, messageId, payload }
+    private enum CodingKeys: String, CodingKey { case type, kind, botId, agentId, threadId, itemId, id, text, segment, delta, patch, at, message, card, call, state, title, body, messageId, payload }
     let type: String
     let botId: String?
     let agentId: String?
@@ -41,7 +41,7 @@ struct OmbFrame: Decodable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        type = (try? c.decode(String.self, forKey: .type)) ?? "unknown"
+        type = (try? c.decode(String.self, forKey: .type)) ?? (try? c.decode(String.self, forKey: .kind)) ?? "unknown"
         botId = try? c.decodeIfPresent(String.self, forKey: .botId) ?? nil
         agentId = try? c.decodeIfPresent(String.self, forKey: .agentId) ?? nil
         threadId = try? c.decodeIfPresent(String.self, forKey: .threadId) ?? nil
@@ -66,8 +66,12 @@ struct OmbFrame: Decodable, Sendable {
     /// Chunk to append for `message.patch` frames — the OMB layer uses one of
     /// several key names depending on version.
     var patchChunk: String? {
-        [segment, delta, patch, text].compactMap { $0 }.first
+        message?.text ?? [segment, delta, patch, text].compactMap { $0 }.first
     }
+
+    /// The harness wraps message events as { kind, threadId, message }.
+    /// Use the nested message id when the outer frame has no itemId.
+    var patchItemId: String? { itemId ?? message?.id ?? id }
 
     var agentKey: String? { botId ?? agentId }
 }
