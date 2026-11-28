@@ -163,7 +163,7 @@ struct AgentDetailView: View {
                 }
             }
             actionButton(title: "Mark read", icon: "envelope.open", tint: Theme.accent) {
-                Task { await app.markAgentRead(id: agentId) }
+                Task { await app.markAgentRead(agentId: agentId) }
             }
         }
     }
