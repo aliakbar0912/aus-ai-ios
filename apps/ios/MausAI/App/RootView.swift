@@ -49,7 +49,11 @@ struct RootView: View {
         .fullScreenCover(item: callOverlayItem) { overlay in
             switch overlay {
             case .incoming(let call):
-                IncomingCallView(call: call)
+                IncomingCallView(
+                    call: call,
+                    onAccept: { Task { await callCenter.acceptIncoming(call: call) } },
+                    onDecline: { Task { await callCenter.declineIncoming(call: call) } }
+                )
                     .environmentObject(app)
                     .environmentObject(callCenter)
             case .live(let session):
