@@ -1,0 +1,99 @@
+# MAUS AI — iOS app build WITHOUT owning a Mac.
+#
+# GitHub's macOS runner compiles the app on every push to apps/ios/** (and via
+# manual "Run workflow"). Artifacts you get:
+#   - maus-ios-simulator           → simulator app (compile proof)
+#   - maus-ios-unsigned-ipa        → device archive (sign with a paid team / TestFlight)
+#   - maus-ios-freesign-unsigned-ipa → **the one for FREE sideloading**: built
+#     without the aps-environment entitlement, so Sideloadly / AltStore can
+#     sign it with your FREE Apple ID and install it on your iPhone
+#     (7-day provisioning; incoming calls + chat work over WebSocket while
+#     the app is running, push while closed needs a paid team).
+#
+# The free-sign ipa installs via Sideloadly (Windows/Mac) or AltStore —
+# no paid developer account, no App Store, nothing uploaded anywhere.
+
+name: iOS build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["apps/ios/**"]
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+
+      - name: Build for iOS Simulator (no signing needed)
+        working-directory: apps/ios
+        run: |
+          set -o pipefail
+          xcodebuild -project MausAI.xcodeproj -scheme MausAI \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Release -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build | tail -40
+
+      - name: Build device archive (unsigned .ipa)
+        working-directory: apps/ios
+        run: |
+          xcodebuild -project MausAI.xcodeproj -scheme MausAI \
+            -destination 'generic/platform=iOS' \
+            -configuration Release -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO archive -quiet || echo "device archive skipped"
+          mkdir -p Payload && rm -rf Payload/MausAI.app
+          APP=$(find build/Build/Products -name "MausAI.app" -path "*iphoneos*" | head -1 || true)
+          if [ -n "$APP" ]; then
+            cp -R "$APP" Payload/
+            zip -qr MausAI-unsigned.ipa Payload && rm -rf Payload
+          fi
+
+      # ── FREE-signing variant (no push entitlements) ──────────────────────
+      - name: Generate free-sign project
+        working-directory: apps/ios
+        run: xcodegen generate --spec project-freesign.yml
+
+      - name: Build free-sign device archive (unsigned .ipa)
+        working-directory: apps/ios
+        run: |
+          rm -rf build-freesign
+          xcodebuild -project MausAI.xcodeproj -scheme MausAI \
+            -destination 'generic/platform=iOS' \
+            -configuration Release -derivedDataPath build-freesign \
+            CODE_SIGNING_ALLOWED=NO archive -quiet || echo "free-sign archive skipped"
+          mkdir -p Payload && rm -rf Payload/MausAI.app
+          APP=$(find build-freesign/Build/Products -name "MausAI.app" -path "*iphoneos*" | head -1 || true)
+          if [ -n "$APP" ]; then
+            cp -R "$APP" Payload/
+            zip -qr MausAI-freesign-unsigned.ipa Payload && rm -rf Payload
+          fi
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: maus-ios-simulator
+          path: apps/ios/build/Build/Products/Release-iphonesimulator/MausAI.app
+
+      - name: Upload unsigned ipa (paid-team signing)
+        if: hashFiles('apps/ios/MausAI-unsigned.ipa') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: maus-ios-unsigned-ipa
+          path: apps/ios/MausAI-unsigned.ipa
+
+      - name: Upload FREE-SIGN ipa (for Sideloadly / AltStore)
+        if: hashFiles('apps/ios/MausAI-freesign-unsigned.ipa') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: maus-ios-freesign-unsigned-ipa
+          path: apps/ios/MausAI-freesign-unsigned.ipa
