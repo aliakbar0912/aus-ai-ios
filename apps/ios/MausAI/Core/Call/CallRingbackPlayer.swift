@@ -1,91 +1,78 @@
 import AVFoundation
 
-/// Generates a classic telephone ringback cadence (two seconds on, four off)
-/// while an outgoing MAUS call is waiting to be answered.
+/// A traditional telephone ringback cadence: two seconds of dual tone,
+/// followed by four seconds of silence, repeated until the call is answered.
 @MainActor
 final class CallRingbackPlayer {
-    private var engine: AVAudioEngine?
-    private var sourceNode: AVAudioSourceNode?
+    private var player: AVAudioPlayer?
 
     func start() {
-        guard engine == nil else { return }
-
-        let audioEngine = AVAudioEngine()
-        let sampleRate = 48_000.0
-        guard let format = AVAudioFormat(
-            standardFormatWithSampleRate: sampleRate,
-            channels: 1
-        ) else { return }
-
-        let oscillator = RingbackOscillator(sampleRate: sampleRate)
-        let source = AVAudioSourceNode { _, _, frameCount, audioBufferList -> OSStatus in
-            let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
-            for frame in 0..<Int(frameCount) {
-                let sample = oscillator.nextSample()
-                for buffer in buffers {
-                    guard let data = buffer.mData else { continue }
-                    data.assumingMemoryBound(to: Float.self)[frame] = sample
-                }
-            }
-            return noErr
-        }
-
-        audioEngine.attach(source)
-        audioEngine.connect(source, to: audioEngine.mainMixerNode, format: format)
-        audioEngine.prepare()
+        guard player?.isPlaying != true else { return }
 
         do {
-            try audioEngine.start()
-            self.engine = audioEngine
-            self.sourceNode = source
+            let audio = Self.makeRingbackWave()
+            let ringback = try AVAudioPlayer(data: audio, fileTypeHint: AVFileType.wav.rawValue)
+            ringback.numberOfLoops = -1
+            ringback.volume = 0.8
+            ringback.prepareToPlay()
+            guard ringback.play() else { return }
+            player = ringback
         } catch {
-            audioEngine.stop()
+            player = nil
         }
     }
 
     func stop() {
-        engine?.stop()
-        if let sourceNode, let engine {
-            engine.detach(sourceNode)
+        player?.stop()
+        player = nil
+    }
+
+    /// Build a self-contained WAV in memory, avoiding bundled audio assets.
+    private static func makeRingbackWave() -> Data {
+        let sampleRate: UInt32 = 44_100
+        let seconds: UInt32 = 6
+        let sampleCount = sampleRate * seconds
+        let bytesPerSample: UInt16 = 2
+        let dataSize = sampleCount * UInt32(bytesPerSample)
+        let byteRate = sampleRate * UInt32(bytesPerSample)
+
+        var wav = Data()
+        wav.append(contentsOf: Array("RIFF".utf8))
+        wav.appendLE(UInt32(36) + dataSize)
+        wav.append(contentsOf: Array("WAVE".utf8))
+        wav.append(contentsOf: Array("fmt ".utf8))
+        wav.appendLE(UInt32(16))
+        wav.appendLE(UInt16(1)) // PCM
+        wav.appendLE(UInt16(1)) // mono
+        wav.appendLE(sampleRate)
+        wav.appendLE(byteRate)
+        wav.appendLE(bytesPerSample)
+        wav.appendLE(UInt16(16))
+        wav.append(contentsOf: Array("data".utf8))
+        wav.appendLE(dataSize)
+
+        let toneSamples = Int(sampleRate * 2)
+        for index in 0..<Int(sampleCount) {
+            let value: Int16
+            if index < toneSamples {
+                let time = Double(index) / Double(sampleRate)
+                let fadeIn = min(1.0, time / 0.015)
+                let fadeOut = min(1.0, (2.0 - time) / 0.025)
+                let envelope = max(0, min(fadeIn, fadeOut))
+                let tone = (sin(2 * .pi * 440 * time) + sin(2 * .pi * 480 * time)) * 0.22 * envelope
+                value = Int16(max(-1, min(1, tone)) * Double(Int16.max))
+            } else {
+                value = 0
+            }
+            wav.appendLE(value)
         }
-        sourceNode = nil
-        engine = nil
+        return wav
     }
 }
 
-/// Render-thread-safe oscillator used by AVAudioSourceNode.
-private final class RingbackOscillator: @unchecked Sendable {
-    private let lock = NSLock()
-    private let sampleRate: Double
-    private var phase440 = 0.0
-    private var phase480 = 0.0
-    private var cadenceSample = 0
-
-    init(sampleRate: Double) {
-        self.sampleRate = sampleRate
-    }
-
-    func nextSample() -> Float {
-        lock.lock()
-        defer { lock.unlock() }
-
-        let toneDuration = Int(sampleRate * 2)
-        let cycleDuration = Int(sampleRate * 6)
-        let isToneOn = cadenceSample < toneDuration
-
-        let sample: Float
-        if isToneOn {
-            sample = Float((sin(phase440) + sin(phase480)) * 0.075)
-        } else {
-            sample = 0
-        }
-
-        phase440 += 2 * .pi * 440 / sampleRate
-        phase480 += 2 * .pi * 480 / sampleRate
-        if phase440 >= 2 * .pi { phase440 -= 2 * .pi }
-        if phase480 >= 2 * .pi { phase480 -= 2 * .pi }
-        cadenceSample = (cadenceSample + 1) % cycleDuration
-
-        return sample
+private extension Data {
+    mutating func appendLE<T: FixedWidthInteger>(_ value: T) {
+        var littleEndian = value.littleEndian
+        Swift.withUnsafeBytes(of: &littleEndian) { append(contentsOf: $0) }
     }
 }
