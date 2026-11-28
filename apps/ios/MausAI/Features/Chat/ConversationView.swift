@@ -182,7 +182,8 @@ final class ConversationViewModel: ObservableObject {
                         $0.message.text == message.text &&
                         ($0.id == sendId || abs(($0.message.at ?? sentAt) - sentAt) < 120_000)
                     }) {
-                        entries[index].id = message.id
+                        // Keep the local row identity stable while replacing
+                        // the optimistic payload with the server message.
                         entries[index].message = message
                         entries[index].delivery = .sent
                     } else if !entries.contains(where: { $0.id == message.id }) {
@@ -196,7 +197,7 @@ final class ConversationViewModel: ObservableObject {
                     if isNewMessage || messageTimeMs >= sentAt - 5_000 {
                         receivedReply = true
                     }
-                    if let index = entries.firstIndex(where: { $0.id == message.id }) {
+                    if let index = entries.firstIndex(where: { $0.id == message.id || $0.message.id == message.id }) {
                         entries[index].message = message
                         entries[index].delivery = .sent
                     } else {
@@ -311,7 +312,7 @@ final class ConversationViewModel: ObservableObject {
     }
 
     private func applyPatch(itemId: String, chunk: String) {
-        if let index = entries.firstIndex(where: { $0.id == itemId }) {
+        if let index = entries.firstIndex(where: { $0.id == itemId || $0.message.id == itemId }) {
             var message = entries[index].message
             message.text = (message.text ?? "") + chunk
             message.streaming = true
@@ -322,8 +323,8 @@ final class ConversationViewModel: ObservableObject {
         // Adopt the optimistic placeholder for this response, or start a new
         // streaming bubble when the agent begins talking unprompted.
         if let index = entries.lastIndex(where: { $0.message.role == .bot && $0.id.hasPrefix("pending-") }) {
-            entries[index].id = itemId
             var message = entries[index].message
+            message.id = itemId
             message.text = chunk
             message.streaming = true
             entries[index].message = message
@@ -349,7 +350,6 @@ final class ConversationViewModel: ObservableObject {
             if let index = entries.firstIndex(where: {
                 $0.delivery == .pending && $0.message.role == .user && $0.message.text == message.text
             }) {
-                entries[index].id = message.id
                 entries[index].message = message
                 entries[index].delivery = .sent
                 historyIds.insert(message.id)
@@ -358,10 +358,15 @@ final class ConversationViewModel: ObservableObject {
         }
 
         let streamingId = itemId ?? message.id
-        if let index = entries.firstIndex(where: { $0.id == streamingId && $0.message.streaming == true }) {
-            entries[index] = ChatEntry(id: message.id, message: message, delivery: .sent)
+        if let index = entries.firstIndex(where: {
+            ($0.id == streamingId || $0.message.id == streamingId) && $0.message.streaming == true
+        }) {
+            // Preserve the row's original identity so streaming updates and
+            // history pagination cannot make SwiftUI discard/recreate it.
+            let stableId = entries[index].id
+            entries[index] = ChatEntry(id: stableId, message: message, delivery: .sent)
             historyIds.insert(message.id)
-        } else if let index = entries.firstIndex(where: { $0.id == message.id }) {
+        } else if let index = entries.firstIndex(where: { $0.id == message.id || $0.message.id == message.id }) {
             entries[index].message = message
         } else {
             // Settled without patches: replace the unanswered placeholder.
