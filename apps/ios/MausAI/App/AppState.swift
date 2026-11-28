@@ -353,7 +353,7 @@ final class AppStateStore: ObservableObject {
         switch frame.type {
         case "message.patch":
             guard let threadId = frame.threadId, let chunk = frame.patchChunk, !chunk.isEmpty else { break }
-            chatEvents.send(.patch(threadId: threadId, itemId: frame.itemId ?? "unknown", chunk: chunk))
+            chatEvents.send(.patch(threadId: threadId, itemId: frame.patchItemId ?? "unknown", chunk: chunk))
             bumpAgentInteraction(threadId: threadId, agentId: frame.agentKey, countUnread: false)
             scheduleOverviewRefresh()
 
