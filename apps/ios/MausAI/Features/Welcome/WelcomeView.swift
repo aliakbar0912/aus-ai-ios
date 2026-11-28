@@ -333,7 +333,7 @@ struct WelcomeView: View {
                 ))
             }
             KeychainStore.set(url.absoluteString, for: .serverURL)
-            client.setTokens(access: auth.accessToken, refresh: auth.refreshToken)
+            await client.setTokens(access: auth.accessToken, refresh: auth.refreshToken)
             Haptics.success()
             await app.adoptClient(client, device: auth.device)
         } catch let error as APIError {
