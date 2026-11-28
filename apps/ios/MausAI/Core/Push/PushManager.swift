@@ -116,7 +116,7 @@ final class PushManager: NSObject, UNUserNotificationCenterDelegate, @unchecked 
         let userInfo = response.notification.request.content.userInfo
         let handler = openHandler
         DispatchQueue.main.async {
-            handler?(userInfo)
+            handler?(userInfo.reduce(into: [String: Any]()) { result, pair in result[String(describing: pair.key)] = pair.value })
         }
         completionHandler()
     }
