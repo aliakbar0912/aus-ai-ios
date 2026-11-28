@@ -524,7 +524,7 @@ struct ConversationView: View {
                         .onAppear { Task { await vm.loadOlder() } }
                 }
 
-                ForEach(vm.entries) { entry in
+                ForEach(vm.entries.filter { !$0.message.isInternalDigestNotice }) { entry in
                     MessageBubble(
                         entry: entry,
                         agentName: agentName,
@@ -1145,5 +1145,22 @@ struct TypingIndicator: View {
         .padding(.vertical, 12)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onAppear { animating = true }
+    }
+}
+
+
+// MARK: - Internal transcript filtering
+
+/// OpenMausBot may persist internal turn-digest notices in the transcript.
+/// These are runtime diagnostics, not assistant replies, and should never
+/// appear as chat bubbles in the iOS client.
+private extension Message {
+    var isInternalDigestNotice: Bool {
+        let normalizedText = (text ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let normalizedKind = (kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalizedKind == "digest"
+            || normalizedText.contains("no tool activity observed in this turn")
     }
 }
