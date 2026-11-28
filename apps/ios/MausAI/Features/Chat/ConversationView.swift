@@ -149,11 +149,13 @@ final class ConversationViewModel: ObservableObject {
             // accept the POST successfully but miss/delay the live OMB frame.
             // Reconcile the latest server history until the assistant reply
             // appears, so the chat updates without leaving and reopening it.
-            for _ in 0..<30 {
-                if Task.isCancelled { break }
+            // WebSocket is the primary live path. Poll briefly as a fallback,
+            // but stop as soon as a streamed patch/settled event resolves it.
+            for _ in 0..<24 {
+                if Task.isCancelled || !awaitingReply { break }
                 let receivedReply = await syncLatestMessages(sendId: sendId, text: trimmed, sentAt: sendAt)
                 if receivedReply { break }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(nanoseconds: 500_000_000)
             }
             if entries.contains(where: { $0.id == "pending-\\(sendId)" && ($0.message.text ?? "").isEmpty }) {
                 entries.removeAll { $0.id == "pending-\\(sendId)" }
@@ -180,17 +182,22 @@ final class ConversationViewModel: ObservableObject {
                         $0.message.text == message.text &&
                         ($0.id == sendId || abs(($0.message.at ?? sentAt) - sentAt) < 120_000)
                     }) {
-                        entries[index].id = message.id
+                        // Keep the local row identity stable while replacing
+                        // the optimistic payload with the server message.
                         entries[index].message = message
                         entries[index].delivery = .sent
                     } else if !entries.contains(where: { $0.id == message.id }) {
                         entries.append(ChatEntry(id: message.id, message: message, delivery: .sent))
                     }
                 } else {
-                    if (message.at ?? 0) >= sentAt - 5_000 {
+                    let messageTime = message.at ?? 0
+                    // API versions differ: some return Unix seconds, others ms.
+                    let messageTimeMs = messageTime < 10_000_000_000 ? messageTime * 1_000 : messageTime
+                    let isNewMessage = !historyIds.contains(message.id)
+                    if isNewMessage || messageTimeMs >= sentAt - 5_000 {
                         receivedReply = true
                     }
-                    if let index = entries.firstIndex(where: { $0.id == message.id }) {
+                    if let index = entries.firstIndex(where: { $0.id == message.id || $0.message.id == message.id }) {
                         entries[index].message = message
                         entries[index].delivery = .sent
                     } else {
@@ -305,7 +312,7 @@ final class ConversationViewModel: ObservableObject {
     }
 
     private func applyPatch(itemId: String, chunk: String) {
-        if let index = entries.firstIndex(where: { $0.id == itemId }) {
+        if let index = entries.firstIndex(where: { $0.id == itemId || $0.message.id == itemId }) {
             var message = entries[index].message
             message.text = (message.text ?? "") + chunk
             message.streaming = true
@@ -316,8 +323,8 @@ final class ConversationViewModel: ObservableObject {
         // Adopt the optimistic placeholder for this response, or start a new
         // streaming bubble when the agent begins talking unprompted.
         if let index = entries.lastIndex(where: { $0.message.role == .bot && $0.id.hasPrefix("pending-") }) {
-            entries[index].id = itemId
             var message = entries[index].message
+            message.id = itemId
             message.text = chunk
             message.streaming = true
             entries[index].message = message
@@ -343,7 +350,6 @@ final class ConversationViewModel: ObservableObject {
             if let index = entries.firstIndex(where: {
                 $0.delivery == .pending && $0.message.role == .user && $0.message.text == message.text
             }) {
-                entries[index].id = message.id
                 entries[index].message = message
                 entries[index].delivery = .sent
                 historyIds.insert(message.id)
@@ -352,10 +358,15 @@ final class ConversationViewModel: ObservableObject {
         }
 
         let streamingId = itemId ?? message.id
-        if let index = entries.firstIndex(where: { $0.id == streamingId && $0.message.streaming == true }) {
-            entries[index] = ChatEntry(id: message.id, message: message, delivery: .sent)
+        if let index = entries.firstIndex(where: {
+            ($0.id == streamingId || $0.message.id == streamingId) && $0.message.streaming == true
+        }) {
+            // Preserve the row's original identity so streaming updates and
+            // history pagination cannot make SwiftUI discard/recreate it.
+            let stableId = entries[index].id
+            entries[index] = ChatEntry(id: stableId, message: message, delivery: .sent)
             historyIds.insert(message.id)
-        } else if let index = entries.firstIndex(where: { $0.id == message.id }) {
+        } else if let index = entries.firstIndex(where: { $0.id == message.id || $0.message.id == message.id }) {
             entries[index].message = message
         } else {
             // Settled without patches: replace the unanswered placeholder.
@@ -442,6 +453,7 @@ struct ConversationView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var uploading = false
     @State private var scrolledId: String?
+    @FocusState private var composerFocused: Bool
     @State private var showNewConversationPicker = false
 
     /// Agent id resolved for the interrupt endpoint.
@@ -539,11 +551,21 @@ struct ConversationView: View {
         }
         .defaultScrollAnchor(.bottom)
         .scrollPosition(id: $scrolledId)
-        .scrollDismissesKeyboard(.interactively)
+        // Keep the composer and viewport stable while the keyboard is visible.
+        .scrollDismissesKeyboard(.never)
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .overlay(alignment: .bottomTrailing) { jumpButton }
-        .onChange(of: vm.entries.count) { _, _ in
+        .onChange(of: vm.entries) { _, _ in
+            // Also observe text mutations: streaming tokens update an existing
+            // row without changing the array count.
             autoscrollIfNeeded()
+        }
+        .onChange(of: composerFocused) { _, focused in
+            guard focused, isNearBottom else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                autoscrollIfNeeded()
+            }
         }
     }
 
@@ -571,6 +593,7 @@ struct ConversationView: View {
             TextField("Message", text: $draft, axis: .vertical)
                 .font(Theme.body(15))
                 .lineLimit(1...6)
+                .focused($composerFocused)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -656,11 +679,14 @@ struct ConversationView: View {
         }
     }
 
+    private var isNearBottom: Bool {
+        scrolledId == nil || scrolledId == Self.bottomAnchor || scrolledId == vm.entries.last?.id
+    }
+
     private func autoscrollIfNeeded() {
-        if scrolledId == nil || scrolledId == Self.bottomAnchor {
-            withAnimation(.easeOut(duration: 0.22)) {
-                scrolledId = Self.bottomAnchor
-            }
+        guard isNearBottom else { return }
+        withAnimation(.easeOut(duration: 0.18)) {
+            scrolledId = Self.bottomAnchor
         }
     }
 
