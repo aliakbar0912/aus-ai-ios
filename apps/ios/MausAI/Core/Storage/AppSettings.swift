@@ -33,7 +33,7 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String { capitalized }
+    var title: String { rawValue.capitalized }
 
     var colorScheme: ColorScheme? {
         switch self {
