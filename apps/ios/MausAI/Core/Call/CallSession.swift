@@ -190,7 +190,7 @@ final class CallSession: ObservableObject, Identifiable {
     @Published var failureMessage: String?
 
     let mode: Call.Mode
-    let agentName: String
+    private(set) var agentName: String
     let sessionPayload: JSONValue?
     let liveKitRoom: LiveKitRoom?
 
@@ -341,7 +341,7 @@ final class CallSession: ObservableObject, Identifiable {
         }
         engine.onBargeIn = { [weak self] in
             Task { @MainActor in
-                self.sendBargeIn()
+                self?.sendBargeIn()
             }
         }
         do {
