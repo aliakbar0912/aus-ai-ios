@@ -151,6 +151,17 @@ final class CallKitManager: NSObject, CXProviderDelegate {
     }
 
     func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
+        // Outgoing calls also need a voice-capable audio category. Without this,
+        // CallKit may never activate the session and the ringback player stays silent.
+        do {
+            try AVAudioSession.sharedInstance().setCategory(
+                .playAndRecord,
+                mode: .voiceChat,
+                options: [.defaultToSpeaker, .allowBluetooth]
+            )
+        } catch {
+            // didActivate / the audio engine will surface any remaining failure.
+        }
         action.fulfill()
         Task { @MainActor in
             self.center?.startCallActionFulfilled()
