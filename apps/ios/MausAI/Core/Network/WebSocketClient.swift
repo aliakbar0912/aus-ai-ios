@@ -275,6 +275,28 @@ final class WebSocketClient: NSObject, @unchecked Sendable {
         let audio: String?
         let server: ServerStatus?
         let online: JSONValue?
+
+        private enum CodingKeys: String, CodingKey {
+            case type, kind, seq, frame, call, callId, role, text, audio, server, online
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            // Some gateway builds label the outer envelope with kind.
+            // A required type previously caused the entire frame to be dropped.
+            type = (try? container.decode(String.self, forKey: .type))
+                ?? (try? container.decode(String.self, forKey: .kind))
+                ?? "unknown"
+            seq = try? container.decodeIfPresent(Int64.self, forKey: .seq) ?? nil
+            frame = try? container.decodeIfPresent(OmbFrame.self, forKey: .frame) ?? nil
+            call = try? container.decodeIfPresent(Call.self, forKey: .call) ?? nil
+            callId = try? container.decodeIfPresent(String.self, forKey: .callId) ?? nil
+            role = try? container.decodeIfPresent(String.self, forKey: .role) ?? nil
+            text = try? container.decodeIfPresent(String.self, forKey: .text) ?? nil
+            audio = try? container.decodeIfPresent(String.self, forKey: .audio) ?? nil
+            server = try? container.decodeIfPresent(ServerStatus.self, forKey: .server) ?? nil
+            online = try? container.decodeIfPresent(JSONValue.self, forKey: .online) ?? nil
+        }
     }
 
     private static func map(_ envelope: SocketEnvelope, fallbackSeq: Int64) -> MausSocketFrame? {
