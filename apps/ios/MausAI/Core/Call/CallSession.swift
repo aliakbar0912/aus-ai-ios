@@ -251,6 +251,7 @@ final class CallSession: ObservableObject, Identifiable {
         guard state != .ended else { return }
         state = .active
         statusLine = "Connected"
+        center?.stopRingback()
         center?.callKit.reportConnected(callId: id)
         startTimer()
     }
@@ -269,6 +270,7 @@ final class CallSession: ObservableObject, Identifiable {
         endedLocally = true
         state = .ended
         statusLine = reason ?? "Call ended"
+        center?.stopRingback()
         timerTask?.cancel()
         watchdogTask?.cancel()
         if reportToCallKit {

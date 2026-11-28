@@ -170,7 +170,7 @@ final class CallKitManager: NSObject, CXProviderDelegate {
 
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         Task { @MainActor in
-            self.center?.activeSession?.audioActivated()
+            self.center?.audioSessionDidActivate()
         }
     }
 

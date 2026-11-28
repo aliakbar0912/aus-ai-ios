@@ -30,6 +30,7 @@ final class CallCenter: ObservableObject {
     let callKit: CallKitManager
     private var sessionsByCallId: [String: CallSession] = [:]
     private var pendingOutgoingAgent: Agent?
+    private let ringbackPlayer = CallRingbackPlayer()
 
     init(callKit: CallKitManager) {
         self.callKit = callKit
@@ -41,6 +42,7 @@ final class CallCenter: ObservableObject {
     /// Runs inside the PushKit handler: reports to CallKit synchronously, then
     /// surfaces the in-app IncomingCallView when the app is foregrounded.
     func handleIncomingPush(_ call: Call) {
+        ringbackPlayer.stop()
         guard sessionsByCallId[call.id] == nil else { return }
         callKit.reportIncoming(call)
         overlay = .incoming(call)
@@ -148,6 +150,21 @@ final class CallCenter: ObservableObject {
         activeSession?.markConnecting()
     }
 
+    /// CallKit has activated the call audio route. Ring outgoing calls until
+    /// the server confirms that the agent answered.
+    func audioSessionDidActivate() {
+        guard let session = activeSession else { return }
+        if session.call.direction == .outgoing,
+           session.state == .ringing || session.state == .connecting {
+            ringbackPlayer.start()
+        }
+        session.audioActivated()
+    }
+
+    func stopRingback() {
+        ringbackPlayer.stop()
+    }
+
     // MARK: - Accept / decline / end
 
     /// From IncomingCallView (in-app UI).
@@ -241,6 +258,7 @@ final class CallCenter: ObservableObject {
     }
 
     func providerDidReset() {
+        ringbackPlayer.stop()
         for (_, session) in sessionsByCallId {
             session.markEnded(reason: "Call ended", reportToCallKit: false)
         }
@@ -259,6 +277,7 @@ final class CallCenter: ObservableObject {
     }
 
     func teardownAll() {
+        ringbackPlayer.stop()
         for (_, session) in sessionsByCallId {
             session.markEnded(reason: "Signed out", reportToCallKit: false)
         }
