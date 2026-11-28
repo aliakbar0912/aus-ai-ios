@@ -24,11 +24,7 @@ struct AgentsView: View {
     var body: some View {
         Group {
             if loading && app.agents.isEmpty {
-                VStack {
-                    Spacer()
-                    ProgressView().tint(Theme.accent)
-                    Spacer()
-                }
+                MausLoadingSkeleton(rows: 6)
             } else if let errorText, app.agents.isEmpty {
                 ErrorState(title: "Could not load agents", message: errorText) {
                     Task { await reload() }
