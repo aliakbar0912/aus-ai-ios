@@ -1,0 +1,80 @@
+# MAUS AI — FREE Apple ID signing variant.
+#
+# A personal (free) Apple Developer team cannot use the Push Notifications
+# capability — Xcode refuses to build if the entitlements contain
+# `aps-environment`. This spec builds the SAME app without it:
+#
+#   xcodegen generate --spec project-freesign.yml
+#   ./build.sh device --free
+#
+# What still works with a free account (7-day provisioning):
+#   - everything over the live WebSocket: chat, streaming, agents, activity
+#   - outgoing calls, and INCOMING calls while the app is running
+#     (CallKit is reported straight from WS `call` frames — no PushKit needed)
+#   - background audio during bridge-mode calls
+# What does NOT work (needs the $99/yr developer program + APNs keys):
+#   - push notifications / VoIP push while the app is fully closed
+name: MausAI
+options:
+  bundleIdPrefix: app.maus
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+packages:
+  MarkdownUI:
+    url: https://github.com/gonzalezreal/swift-markdown-ui
+    exactVersion: 2.1.0
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""            # ← set your (free) Apple ID team here, or in Xcode
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_EMIT_LOC_STRINGS: NO
+
+targets:
+  MausAI:
+    type: application
+    platform: iOS
+    sources:
+      - path: MausAI
+    dependencies:
+      - package: MarkdownUI
+    info:
+      path: MausAI/Info.plist
+      properties:
+        CFBundleDisplayName: MAUS AI
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # Free signing: no voip / remote-notification background modes — those
+        # exist to serve APNs/PushKit pushes, which a free team cannot receive.
+        # `audio` keeps bridge-mode call audio alive when backgrounded.
+        UIBackgroundModes:
+          - audio
+        NSMicrophoneUsageDescription: "MAUS AI uses the microphone for voice calls with your agents and for barge-in detection."
+        NSCameraUsageDescription: "MAUS AI uses the camera so you can attach photos to conversations."
+        NSLocalNetworkUsageDescription: "MAUS AI connects to your self-hosted MAUS server on the local network."
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
+          NSAllowsLocalNetworking: true
+        ITSAppUsesNonExemptEncryption: false
+    # NOTE: no entitlements section — personal teams cannot sign aps-environment.
+
+schemes:
+  MausAI:
+    build:
+      targets:
+        MausAI: all
+    run:
+      config: Debug
+    test:
+      config: Debug
