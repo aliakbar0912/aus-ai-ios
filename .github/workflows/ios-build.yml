@@ -44,39 +44,43 @@ jobs:
             -configuration Release -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
 
-      - name: Build device archive (unsigned .ipa)
+      - name: Build unsigned iPhone app
         working-directory: apps/ios
         run: |
+          set -euo pipefail
           xcodebuild -project MausAI.xcodeproj -scheme MausAI \
-            -destination 'generic/platform=iOS' \
-            -configuration Release -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO archive -quiet || echo "device archive skipped"
-          mkdir -p Payload && rm -rf Payload/MausAI.app
-          APP=$(find build/Build/Products -name "MausAI.app" -path "*iphoneos*" | head -1 || true)
-          if [ -n "$APP" ]; then
-            cp -R "$APP" Payload/
-            zip -qr MausAI-unsigned.ipa Payload && rm -rf Payload
-          fi
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -configuration Release -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES build
+          APP="build-device/Build/Products/Release-iphoneos/MausAI.app"
+          test -d "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          /usr/bin/zip -qr MausAI-unsigned.ipa Payload
+          rm -rf Payload
 
       # ── FREE-signing variant (no push entitlements) ──────────────────────
       - name: Generate free-sign project
         working-directory: apps/ios
         run: xcodegen generate --spec project-freesign.yml
 
-      - name: Build free-sign device archive (unsigned .ipa)
+      - name: Build free-sign unsigned iPhone app
         working-directory: apps/ios
         run: |
+          set -euo pipefail
           rm -rf build-freesign
           xcodebuild -project MausAI.xcodeproj -scheme MausAI \
-            -destination 'generic/platform=iOS' \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
             -configuration Release -derivedDataPath build-freesign \
-            CODE_SIGNING_ALLOWED=NO archive -quiet || echo "free-sign archive skipped"
-          mkdir -p Payload && rm -rf Payload/MausAI.app
-          APP=$(find build-freesign/Build/Products -name "MausAI.app" -path "*iphoneos*" | head -1 || true)
-          if [ -n "$APP" ]; then
-            cp -R "$APP" Payload/
-            zip -qr MausAI-freesign-unsigned.ipa Payload && rm -rf Payload
-          fi
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES build
+          APP="build-freesign/Build/Products/Release-iphoneos/MausAI.app"
+          test -d "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          /usr/bin/zip -qr MausAI-freesign-unsigned.ipa Payload
+          rm -rf Payload
 
       - name: Upload simulator app
         uses: actions/upload-artifact@v4
