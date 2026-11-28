@@ -272,6 +272,24 @@ struct AgentTaskItem: Decodable, Sendable, Identifiable, Equatable {
     let state: String?
     let at: Double?
 
+    private enum CodingKeys: String, CodingKey {
+        case id, threadId, title, label, status, state, at
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let wireID = try? c.decode(String.self, forKey: .id)
+        let threadID = try? c.decode(String.self, forKey: .threadId)
+        let wireTitle = try? c.decode(String.self, forKey: .title)
+        let wireLabel = try? c.decode(String.self, forKey: .label)
+        id = wireID ?? threadID ?? wireTitle ?? wireLabel ?? UUID().uuidString
+        title = wireTitle
+        label = wireLabel
+        status = try? c.decodeIfPresent(String.self, forKey: .status)
+        state = try? c.decodeIfPresent(String.self, forKey: .state)
+        at = try? c.decodeIfPresent(Double.self, forKey: .at)
+    }
+
     var displayTitle: String { title ?? label ?? id }
 }
 
@@ -284,6 +302,8 @@ struct Agent: Decodable, Sendable, Identifiable, Equatable {
     var color: String?
     var activity: AgentActivity
     var busy: Bool?
+    /// MAUS currently exposes this as a Boolean; older API payloads may use a count.
+    /// Normalize both wire formats to the integer consumed by the UI.
     var unread: Int?
     var model: AgentModel?
     var threadId: String?
@@ -293,6 +313,38 @@ struct Agent: Decodable, Sendable, Identifiable, Equatable {
     var notifications: JSONValue?
     var lastInteractionAt: Double?
     var tasks: [AgentTaskItem]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, title, description, avatarUrl, color, activity, busy, unread
+        case model, threadId, voice, liveVoice, approvalMode, notifications, lastInteractionAt, tasks
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try? c.decodeIfPresent(String.self, forKey: .name)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        description = try? c.decodeIfPresent(String.self, forKey: .description)
+        avatarUrl = try? c.decodeIfPresent(String.self, forKey: .avatarUrl)
+        color = try? c.decodeIfPresent(String.self, forKey: .color)
+        activity = (try? c.decode(AgentActivity.self, forKey: .activity)) ?? .noSignal
+        busy = try? c.decodeIfPresent(Bool.self, forKey: .busy)
+        if let count = try? c.decode(Int.self, forKey: .unread) {
+            unread = count
+        } else if let isUnread = try? c.decode(Bool.self, forKey: .unread) {
+            unread = isUnread ? 1 : 0
+        } else {
+            unread = nil
+        }
+        model = try? c.decodeIfPresent(AgentModel.self, forKey: .model)
+        threadId = try? c.decodeIfPresent(String.self, forKey: .threadId)
+        voice = try? c.decodeIfPresent(JSONValue.self, forKey: .voice)
+        liveVoice = try? c.decodeIfPresent(JSONValue.self, forKey: .liveVoice)
+        approvalMode = try? c.decodeIfPresent(String.self, forKey: .approvalMode)
+        notifications = try? c.decodeIfPresent(JSONValue.self, forKey: .notifications)
+        lastInteractionAt = try? c.decodeIfPresent(Double.self, forKey: .lastInteractionAt)
+        tasks = try? c.decodeIfPresent([AgentTaskItem].self, forKey: .tasks)
+    }
 
     var displayName: String { name ?? title ?? id }
     var subtitle: String { title ?? description ?? "" }
@@ -347,8 +399,33 @@ struct ConversationSummary: Decodable, Sendable, Identifiable, Equatable {
     let agentAvatarUrl: String?
     let title: String?
     let updatedAt: Double?
-    let unread: Int?
+    /// MAUS stores unread as a Boolean, while the UI displays a count.
+    var unread: Int?
     let lastMessagePreview: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case threadId, agentId, agentName, agentAvatarUrl, title, updatedAt
+        case unread, lastMessagePreview, preview
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        threadId = try c.decode(String.self, forKey: .threadId)
+        agentId = try? c.decodeIfPresent(String.self, forKey: .agentId)
+        agentName = try? c.decodeIfPresent(String.self, forKey: .agentName)
+        agentAvatarUrl = try? c.decodeIfPresent(String.self, forKey: .agentAvatarUrl)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        updatedAt = try? c.decodeIfPresent(Double.self, forKey: .updatedAt)
+        if let count = try? c.decode(Int.self, forKey: .unread) {
+            unread = count
+        } else if let isUnread = try? c.decode(Bool.self, forKey: .unread) {
+            unread = isUnread ? 1 : 0
+        } else {
+            unread = nil
+        }
+        lastMessagePreview = (try? c.decodeIfPresent(String.self, forKey: .lastMessagePreview))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .preview))
+    }
 
     var id: String { threadId }
 }
