@@ -85,6 +85,6 @@ struct QuickActionButton: View {
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.impact(weight: .light), trigger: pressed)
-        .simultaneousGesture(TapGesture().onChanged { _ in pressed.toggle() })
+
     }
 }
