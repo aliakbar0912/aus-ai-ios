@@ -398,7 +398,7 @@ struct ConversationView: View {
                 await vm.configure(app.api)
                 await vm.loadInitialIfNeeded()
                 if let resolvedAgentId {
-                    await app.markAgentRead(id: resolvedAgentId)
+                    await app.markAgentRead(agentId: resolvedAgentId)
                 }
             }
             .sheet(isPresented: $showNewConversationPicker) {
@@ -668,11 +668,11 @@ struct MessageBubble: View {
     }
 
     private var userBubbleShape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeading: 18, bottomLeading: 18, bottomTrailing: 6, topTrailing: 18, style: .continuous)
+        UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous)
     }
 
     private var botBubbleShape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeading: 18, bottomLeading: 6, bottomTrailing: 18, topTrailing: 18, style: .continuous)
+        UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 6, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
     }
 
     // MARK: User (right, accent-tinted)
