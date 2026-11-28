@@ -17,6 +17,7 @@ enum MausSocketFrame: Sendable {
 /// deliberately lenient: every field is optional and unknown payloads are
 /// preserved in `payload` for generic rendering.
 struct OmbFrame: Decodable, Sendable {
+    private enum CodingKeys: String, CodingKey { case type, botId, agentId, threadId, itemId, id, text, segment, delta, patch, at, message, card, call, state, title, body, kind, messageId, payload }
     let type: String
     let botId: String?
     let agentId: String?
@@ -111,7 +112,7 @@ final class WebSocketClient: NSObject, @unchecked Sendable {
 
     func connect(to url: URL, initialSeq: Int64) {
         lock.lock()
-        url = url
+        self.url = url
         userClosed = false
         attempts = 0
         lastSeq = initialSeq
