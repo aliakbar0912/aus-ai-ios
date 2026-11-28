@@ -216,7 +216,7 @@ final class AppStateStore: ObservableObject {
         AuthImagePipeline.api = api
         callCenter.api = api
         callCenter.webSocket = ws
-        connectSocket()
+        await connectSocket()
         async let s: Void = refreshSession()
         async let o: Void = loadOverview()
         async let a: Void = loadAgents()
@@ -224,7 +224,7 @@ final class AppStateStore: ObservableObject {
         _ = await (s, o, a, v)
     }
 
-    func connectSocket() {
+    func connectSocket() async {
         guard let api else { return }
         let url = await api.webSocketURL
         guard let url else { return }
