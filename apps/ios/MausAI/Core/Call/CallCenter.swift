@@ -130,7 +130,7 @@ final class CallCenter: ObservableObject {
         // control it from the system UI.
         let uuid = callKit.uuid(forCallId: call.id)
         let handle = CXHandle(type: .generic, value: session.agentName)
-        let startAction = CXStartCallAction(callUUID: uuid, handle: handle)
+        let startAction = CXStartCallAction(call: uuid, handle: handle)
         startAction.isVideo = false
         callKit.callController.request(CXTransaction(action: startAction)) { _ in }
 
