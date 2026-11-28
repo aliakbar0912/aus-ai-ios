@@ -70,7 +70,7 @@ final class VoIPManager: NSObject, PKPushRegistryDelegate {
     /// terminates the app for a unreported VoIP push) — we report a placeholder
     /// that is only dismissible.
     private static func decodeCall(from payload: PKPushPayload) -> Call {
-        if let decoded = try? JSONDecoder().decode(VoipPushEnvelope.self, from: payload.jsonPayload),
+        if let decoded = try? JSONDecoder().decode(VoipPushEnvelope.self, from: (try? JSONSerialization.data(withJSONObject: payload.dictionaryPayload)) ?? Data()),
            let call = decoded.call {
             return call
         }
