@@ -76,7 +76,7 @@ struct NotificationSheet: View {
         if (item.read ?? false) == false {
             Task {
                 try? await app.api?.markNotificationsRead(ids: [item.id])
-                app.loadNotifications()
+                await app.loadNotifications()
             }
         }
     }
