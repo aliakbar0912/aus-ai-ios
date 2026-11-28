@@ -155,7 +155,7 @@ final class CallCenter: ObservableObject {
     func audioSessionDidActivate() {
         guard let session = activeSession else { return }
         if session.call.direction == .outgoing,
-           session.state == .ringing || session.state == .connecting {
+           (session.state == .ringing || session.state == .connecting) {
             ringbackPlayer.start()
         }
         session.audioActivated()
