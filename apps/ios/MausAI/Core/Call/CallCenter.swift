@@ -101,7 +101,14 @@ final class CallCenter: ObservableObject {
     func startOutgoing(agent: Agent, mode: VoiceConfig.CallMode?) async throws {
         let resolvedMode: Call.Mode = {
             switch mode ?? appState?.voiceConfig?.mode {
-            case .native: return .native
+            // The iOS app currently has a working backend-relayed audio path
+            // (Deepgram STT + OMB conversation + configured TTS) for CallKit.
+            // OMB's native live endpoint speaks WebRTC SDP, while this app's
+            // old native connector expects a WebSocket URL; selecting native
+            // here causes an invalid request / incompatible transport.
+            // Keep the system CallKit experience, but use the supported bridge
+            // transport until a real iOS WebRTC client is integrated.
+            case .native: return .bridge
             case .livekit: return .livekit
             default: return .bridge
             }
@@ -145,9 +152,9 @@ final class CallCenter: ObservableObject {
 
         // The callee is a bot, so nobody will pick up on the far end: the client
         // must answer immediately after creating the call. The answer request is
-        // what marks the call active server-side and mints the native live
-        // session (or LiveKit room); without it the call would ring until the
-        // server sweeps it as missed.
+        // what marks the call active server-side and starts the selected
+        // audio transport (bridge or LiveKit); without it the call would ring
+        // until the server sweeps it as missed.
         do {
             let answered = try await api?.answerCall(id: call.id)
             if let answered {
